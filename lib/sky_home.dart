@@ -53,6 +53,8 @@ class _SkyHomeState extends State<SkyHome> with WidgetsBindingObserver {
       undo;
   Size canvasSize = Size.zero;
   final Map<String, Rect> hitRects = {};
+  // Turning the phone or dragging redraws the sky and its clouds only.
+  final skyChanged = _Signal();
 
   List<CloudPiece> get pieces => widget.collection.pieces;
   CloudPiece? get pending => pieces.where((p) => !p.placed).firstOrNull;
@@ -126,11 +128,13 @@ class _SkyHomeState extends State<SkyHome> with WidgetsBindingObserver {
         }
         smoothed = next;
         final m = next.toRotationMatrix();
-        setState(() {
-          sensorAvailable = true;
-          motionView = SkyView.rotation([for (var i = 0; i < 9; i++) m[i]]);
-          previewDirection ??= motionView.forward.direction;
-        });
+        motionView = SkyView.rotation([for (var i = 0; i < 9; i++) m[i]]);
+        previewDirection ??= motionView.forward.direction;
+        if (sensorAvailable) {
+          skyChanged.ping();
+        } else {
+          setState(() => sensorAvailable = true);
+        }
       },
       onError: (Object error) {
         if (!mounted || generation != motionGeneration) return;
@@ -184,6 +188,7 @@ class _SkyHomeState extends State<SkyHome> with WidgetsBindingObserver {
     stopMotion();
     widget.collection.removeListener(refresh);
     WidgetsBinding.instance.removeObserver(this);
+    skyChanged.dispose();
     super.dispose();
   }
 
@@ -318,38 +323,38 @@ class _SkyHomeState extends State<SkyHome> with WidgetsBindingObserver {
   }
 
   void updateGesture(ScaleUpdateDetails details) {
-    setState(() {
-      if (details.pointerCount > 1) {
-        zoom = (initialZoom * details.scale).clamp(.55, 2.2);
-        return;
-      }
-      if (draggingId != null) {
-        dragCenter = dragCenter! + details.focalPointDelta;
-        final direction = view
-            .unproject(
-              Point(dragCenter!.dx, dragCenter!.dy),
-              canvasSize.width,
-              canvasSize.height,
-              zoom: zoom,
-            )
-            .direction;
-        final piece = pieces.firstWhere((p) => p.id == draggingId);
-        piece
-          ..azimuth = direction.azimuth
-          ..elevation = direction.elevation;
-      } else if (!motionEnabled) {
-        yaw = wrapAngle(
-          yaw -
-              details.focalPointDelta.dx /
-                  (SkyView.focal(canvasSize.width) * zoom),
-        );
-        elevation =
-            (elevation +
-                    details.focalPointDelta.dy /
-                        (SkyView.focal(canvasSize.width) * zoom))
-                .clamp(-pi / 2 + .01, pi / 2 - .01);
-      }
-    });
+    if (details.pointerCount > 1) {
+      zoom = (initialZoom * details.scale).clamp(.55, 2.2);
+      skyChanged.ping();
+      return;
+    }
+    if (draggingId != null) {
+      dragCenter = dragCenter! + details.focalPointDelta;
+      final direction = view
+          .unproject(
+            Point(dragCenter!.dx, dragCenter!.dy),
+            canvasSize.width,
+            canvasSize.height,
+            zoom: zoom,
+          )
+          .direction;
+      final piece = pieces.firstWhere((p) => p.id == draggingId);
+      piece
+        ..azimuth = direction.azimuth
+        ..elevation = direction.elevation;
+    } else if (!motionEnabled) {
+      yaw = wrapAngle(
+        yaw -
+            details.focalPointDelta.dx /
+                (SkyView.focal(canvasSize.width) * zoom),
+      );
+      elevation =
+          (elevation +
+                  details.focalPointDelta.dy /
+                      (SkyView.focal(canvasSize.width) * zoom))
+              .clamp(-pi / 2 + .01, pi / 2 - .01);
+    }
+    skyChanged.ping();
   }
 
   void endGesture(ScaleEndDetails _) {
@@ -496,291 +501,291 @@ class _SkyHomeState extends State<SkyHome> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final direction = view.forward.direction;
     final l = AppLocalizations.of(context);
     return Scaffold(
-      body: SkyBackground(
-        view: view,
-        zoom: zoom,
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(26, 18, 18, 0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l.homeTagline,
-                        style: const TextStyle(fontSize: 12, color: mutedInk),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          ListenableBuilder(
+            listenable: skyChanged,
+            builder: (_, _) => SkyBackground(
+              view: view,
+              zoom: zoom,
+              child: const SizedBox.expand(),
+            ),
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(26, 18, 18, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l.homeTagline,
+                          style: const TextStyle(fontSize: 12, color: mutedInk),
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: l.appInfo,
-                      onPressed: openInfo,
-                      icon: const Icon(Icons.info_outline, size: 21),
-                    ),
-                    if (pieces.isNotEmpty)
                       IconButton(
-                        tooltip: l.showAllClouds,
-                        onPressed: pieces.isEmpty ? null : showCollection,
-                        icon: const Icon(Icons.grid_view_rounded, size: 21),
+                        tooltip: l.appInfo,
+                        onPressed: openInfo,
+                        icon: const Icon(Icons.info_outline, size: 21),
                       ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(26, 12, 26, 0),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l.mySky,
-                            style: const TextStyle(
-                              fontSize: 40,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -2,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            pieces.isEmpty
-                                ? l.skyEmptySubtitle
-                                : l.skySubtitle(pieces.length),
-                            style: const TextStyle(
-                              color: mutedInk,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Column(
-                        children: [
-                          Text(
-                            pieces.length.toString().padLeft(2, '0'),
-                            style: const TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w300,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            l.collectedLabel,
-                            style: const TextStyle(
-                              fontSize: 7,
-                              letterSpacing: 1.1,
-                              color: mutedInk,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 26),
-                child: Row(
-                  children: [
-                    InkWell(
-                      borderRadius: BorderRadius.circular(24),
-                      onTap: () {
-                        if (motionEnabled) {
-                          setState(switchToTouch);
-                        } else {
-                          startMotion();
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 8,
+                      if (pieces.isNotEmpty)
+                        IconButton(
+                          tooltip: l.showAllClouds,
+                          onPressed: pieces.isEmpty ? null : showCollection,
+                          icon: const Icon(Icons.grid_view_rounded, size: 21),
                         ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: .6),
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(26, 12, 26, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              motionEnabled
-                                  ? Icons.explore_outlined
-                                  : Icons.pan_tool_outlined,
-                              size: 14,
-                            ),
-                            const SizedBox(width: 6),
                             Text(
-                              motionEnabled
-                                  ? (sensorAvailable
-                                        ? l.motionMode
-                                        : l.motionConnecting)
-                                  : l.touchMode,
+                              l.mySky,
                               style: const TextStyle(
-                                fontSize: 11,
+                                fontSize: 40,
                                 fontWeight: FontWeight.w600,
+                                letterSpacing: -2,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              pieces.isEmpty
+                                  ? l.skyEmptySubtitle
+                                  : l.skySubtitle(pieces.length),
+                              style: const TextStyle(
+                                color: mutedInk,
+                                fontSize: 13,
                               ),
                             ),
                           ],
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                  ],
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Column(
+                          children: [
+                            Text(
+                              pieces.length.toString().padLeft(2, '0'),
+                              style: const TextStyle(
+                                fontSize: 28,
+                                fontWeight: FontWeight.w300,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              l.collectedLabel,
+                              style: const TextStyle(
+                                fontSize: 7,
+                                letterSpacing: 1.1,
+                                color: mutedInk,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    canvasSize = constraints.biggest;
-                    return Listener(
-                      onPointerDown: (event) =>
-                          touchedCloud = hit(event.localPosition),
-                      child: GestureDetector(
-                        key: const ValueKey('sky-canvas'),
-                        behavior: HitTestBehavior.opaque,
-                        onScaleStart: beginGesture,
-                        onScaleUpdate: updateGesture,
-                        onScaleEnd: endGesture,
-                        onTapUp: (details) {
-                          final piece = hit(details.localPosition);
-                          if (piece != null) {
-                            setState(() => selectedId = piece.id);
+                const SizedBox(height: 18),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 26),
+                  child: Row(
+                    children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(24),
+                        onTap: () {
+                          if (motionEnabled) {
+                            setState(switchToTouch);
+                          } else {
+                            startMotion();
                           }
                         },
-                        child: ClipRect(
-                          child: Stack(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: .6),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (pieces.isEmpty) ...previewCloud(canvasSize),
-                              if (pieces.isEmpty)
-                                Align(
-                                  alignment: const Alignment(0, .75),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        l.emptySkyTitle,
-                                        style: const TextStyle(
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        motionEnabled
-                                            ? l.emptySkyMotion
-                                            : l.emptySkyTouch,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: mutedInk,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                              Icon(
+                                motionEnabled
+                                    ? Icons.explore_outlined
+                                    : Icons.pan_tool_outlined,
+                                size: 14,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                motionEnabled
+                                    ? (sensorAvailable
+                                          ? l.motionMode
+                                          : l.motionConnecting)
+                                    : l.touchMode,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              ...cloudWidgets(canvasSize),
-                              if (motionEnabled &&
-                                  sensorAvailable &&
-                                  pending == null &&
-                                  selected?.placed == true &&
-                                  !hitRects.containsKey(selected!.id))
-                                Positioned(
-                                  top: 14,
-                                  left: 24,
-                                  right: 24,
-                                  child: IgnorePointer(
-                                    child: Text(
-                                      directionGuide(l, selected!, direction),
-                                      key: const ValueKey(
-                                        'cloud-direction-guide',
-                                      ),
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: ink,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              if (pending != null)
-                                ...pendingWidgets(canvasSize, pending!),
-                              if (undo != null && pending == null)
-                                Positioned(
-                                  right: 16,
-                                  top: 14,
-                                  child: IconButton.filledTonal(
-                                    tooltip: l.undoMove,
-                                    onPressed: () {
-                                      final previous = undo!;
-                                      setState(() {
-                                        previous.piece
-                                          ..azimuth = previous.azimuth
-                                          ..elevation = previous.elevation
-                                          ..distance = previous.distance;
-                                        undo = null;
-                                      });
-                                      save();
-                                    },
-                                    icon: const Icon(
-                                      Icons.undo_rounded,
-                                      size: 19,
-                                    ),
-                                  ),
-                                ),
+                              ),
                             ],
                           ),
                         ),
                       ),
-                    );
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 17),
-                child: Text(
-                  pending != null
-                      ? (motionEnabled ? l.hintPlaceMotion : l.hintPlaceTouch)
-                      : draggingId != null
-                      ? l.hintDropToSave
-                      : pieces.isEmpty
-                      ? l.hintEmpty
-                      : motionEnabled
-                      ? l.hintBrowseMotion
-                      : l.hintBrowseTouch,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11, color: mutedInk),
-                ),
-              ),
-              if (widget.collection.saveFailed)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          l.unsavedChanges,
-                          style: const TextStyle(color: accent, fontSize: 12),
-                        ),
-                      ),
-                      TextButton(onPressed: save, child: Text(l.saveAgain)),
+                      const Spacer(),
                     ],
                   ),
                 ),
-              bottomPanel(),
-            ],
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      canvasSize = constraints.biggest;
+                      return Listener(
+                        onPointerDown: (event) =>
+                            touchedCloud = hit(event.localPosition),
+                        child: GestureDetector(
+                          key: const ValueKey('sky-canvas'),
+                          behavior: HitTestBehavior.opaque,
+                          onScaleStart: beginGesture,
+                          onScaleUpdate: updateGesture,
+                          onScaleEnd: endGesture,
+                          onTapUp: (details) {
+                            final piece = hit(details.localPosition);
+                            if (piece != null) {
+                              setState(() => selectedId = piece.id);
+                            }
+                          },
+                          child: ClipRect(
+                            child: ListenableBuilder(
+                              listenable: skyChanged,
+                              builder: (context, _) => sky(l),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 17),
+                  child: Text(
+                    pending != null
+                        ? (motionEnabled ? l.hintPlaceMotion : l.hintPlaceTouch)
+                        : draggingId != null
+                        ? l.hintDropToSave
+                        : pieces.isEmpty
+                        ? l.hintEmpty
+                        : motionEnabled
+                        ? l.hintBrowseMotion
+                        : l.hintBrowseTouch,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11, color: mutedInk),
+                  ),
+                ),
+                if (widget.collection.saveFailed)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l.unsavedChanges,
+                            style: const TextStyle(color: accent, fontSize: 12),
+                          ),
+                        ),
+                        TextButton(onPressed: save, child: Text(l.saveAgain)),
+                      ],
+                    ),
+                  ),
+                bottomPanel(),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
+
+  /// Everything placed by direction. Runs on every turn of the phone.
+  Widget sky(AppLocalizations l) => Stack(
+    children: [
+      if (pieces.isEmpty) ...previewCloud(canvasSize),
+      if (pieces.isEmpty)
+        Align(
+          alignment: const Alignment(0, .75),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                l.emptySkyTitle,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                motionEnabled ? l.emptySkyMotion : l.emptySkyTouch,
+                style: TextStyle(fontSize: 12, color: mutedInk),
+              ),
+            ],
+          ),
+        ),
+      ...cloudWidgets(canvasSize),
+      if (motionEnabled &&
+          sensorAvailable &&
+          pending == null &&
+          selected?.placed == true &&
+          !hitRects.containsKey(selected!.id))
+        Positioned(
+          top: 14,
+          left: 24,
+          right: 24,
+          child: IgnorePointer(
+            child: Text(
+              directionGuide(l, selected!, view.forward.direction),
+              key: const ValueKey('cloud-direction-guide'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: ink),
+            ),
+          ),
+        ),
+      if (pending != null) ...pendingWidgets(canvasSize, pending!),
+      if (undo != null && pending == null)
+        Positioned(
+          right: 16,
+          top: 14,
+          child: IconButton.filledTonal(
+            tooltip: l.undoMove,
+            onPressed: () {
+              final previous = undo!;
+              setState(() {
+                previous.piece
+                  ..azimuth = previous.azimuth
+                  ..elevation = previous.elevation
+                  ..distance = previous.distance;
+                undo = null;
+              });
+              save();
+            },
+            icon: const Icon(Icons.undo_rounded, size: 19),
+          ),
+        ),
+    ],
+  );
 
   List<Widget> pendingWidgets(Size size, CloudPiece piece) {
     final width = SkyView.focal(size.width) * .48 * zoom / piece.distance;
@@ -1026,6 +1031,10 @@ class _SkyHomeState extends State<SkyHome> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+class _Signal extends ChangeNotifier {
+  void ping() => notifyListeners();
 }
 
 String dateLabel(DateTime date) =>
