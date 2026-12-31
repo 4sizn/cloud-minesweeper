@@ -130,7 +130,7 @@ void main() {
     );
     source.exif.imageIfd.orientation = 6;
     final prepared = prepareCloudPhoto(img.encodeJpg(source));
-    final preview = img.decodePng(prepared.preview)!;
+    final preview = img.decodeBmp(prepared.preview)!;
     expect(preview.width, preview.height);
     expect(prepared.input.length, 3 * 320 * 320);
     expect(prepared.cloudInput.length, prepared.input.length);

@@ -1,7 +1,7 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'game.dart';
 import 'sky_geometry.dart';
@@ -10,6 +10,8 @@ const ink = Color(0xFF183D62);
 const mutedInk = Color(0xFF55748C);
 const accent = Color(0xFFD47D58);
 const paper = Color(0xFFF7F9F8);
+
+const _sky = AssetImage('assets/sky.webp');
 
 class SkyBackground extends StatefulWidget {
   const SkyBackground({
@@ -27,7 +29,7 @@ class SkyBackground extends StatefulWidget {
 
 class _SkyBackgroundState extends State<SkyBackground> {
   ui.FragmentShader? shader;
-  ui.Image? texture;
+  ImageInfo? texture;
 
   @override
   void initState() {
@@ -36,18 +38,12 @@ class _SkyBackgroundState extends State<SkyBackground> {
   }
 
   Future<void> loadSky() async {
-    ui.Image? decoded;
+    ImageInfo? decoded;
     ui.FragmentShader? loaded;
     try {
       final program = await ui.FragmentProgram.fromAsset('shaders/sky.frag');
-      final bytes = await rootBundle.load('assets/sky.png');
-      final codec = await ui.instantiateImageCodec(bytes.buffer.asUint8List());
-      try {
-        decoded = (await codec.getNextFrame()).image;
-      } finally {
-        codec.dispose();
-      }
-      loaded = program.fragmentShader()..setImageSampler(0, decoded);
+      decoded = await cachedSky();
+      loaded = program.fragmentShader()..setImageSampler(0, decoded.image);
       if (!mounted) {
         loaded.dispose();
         decoded.dispose();
@@ -63,6 +59,25 @@ class _SkyBackgroundState extends State<SkyBackground> {
       // The static sky remains available if a GPU cannot compile the effect.
       debugPrint('Sky background could not load: $error');
     }
+  }
+
+  /// The picture that [Image.asset] already decoded, not a second copy.
+  Future<ImageInfo> cachedSky() {
+    final result = Completer<ImageInfo>();
+    final stream = _sky.resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, _) {
+        stream.removeListener(listener);
+        result.complete(info);
+      },
+      onError: (error, stack) {
+        stream.removeListener(listener);
+        result.completeError(error, stack);
+      },
+    );
+    stream.addListener(listener);
+    return result.future;
   }
 
   @override
@@ -82,10 +97,10 @@ class _SkyBackgroundState extends State<SkyBackground> {
           painter: SkyDomePainter(shader!, widget.view!, widget.zoom),
         )
       else
-        Image.asset(
-          'assets/sky.png',
+        const Image(
+          image: _sky,
           fit: BoxFit.cover,
-          alignment: const Alignment(.05, 0),
+          alignment: Alignment(.05, 0),
         ),
       ColoredBox(color: const Color(0xFFD9EBF7).withValues(alpha: .52)),
       widget.child,

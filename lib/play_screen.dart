@@ -11,6 +11,16 @@ import 'game.dart';
 import 'l10n/app_localizations.dart';
 import 'style.dart';
 
+typedef _Look = ({
+  bool open,
+  bool flag,
+  bool mine,
+  bool exploded,
+  int count,
+  bool finished,
+  bool won,
+});
+
 class PlayScreen extends StatefulWidget {
   const PlayScreen({super.key, required this.game, required this.collection});
   final MineGame game;
@@ -26,12 +36,40 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
   bool flagMode = false, saving = false;
   bool confirmingExit = false, helpOpen = false;
   int get seconds => stopwatch.elapsed.inSeconds;
+  // The running clock and each cell rebuild alone; the rest of the page stays.
+  final clock = ValueNotifier(0);
+  late final cells = {
+    for (final i in game.shape.cells) i: ValueNotifier(_look(i)),
+  };
+  Widget? board;
+  double? boardWidth;
+
+  _Look _look(int i) {
+    final open = game.opened.contains(i);
+    return (
+      open: open,
+      flag: game.flagged.contains(i),
+      mine: game.finished && game.mines.contains(i),
+      exploded: i == game.exploded,
+      count: open ? game.adjacent(i) : 0,
+      finished: game.finished,
+      won: game.status == GameStatus.won,
+    );
+  }
+
+  void refreshBoard() {
+    clock.value = seconds;
+    for (final MapEntry(key: i, value: cell) in cells.entries) {
+      cell.value = _look(i);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && stopwatch.isRunning) setState(() {});
+      if (mounted && stopwatch.isRunning) clock.value = seconds;
     });
   }
 
@@ -50,6 +88,10 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
   void dispose() {
     timer?.cancel();
     stopwatch.stop();
+    clock.dispose();
+    for (final cell in cells.values) {
+      cell.dispose();
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -64,6 +106,7 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
         if (game.status == GameStatus.playing) stopwatch.start();
         if (game.finished) stopwatch.stop();
       }
+      refreshBoard();
     });
     if (game.finished) {
       HapticFeedback.mediumImpact();
@@ -105,6 +148,7 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
         ..stop()
         ..reset();
       flagMode = false;
+      refreshBoard();
     });
   }
 
@@ -240,10 +284,13 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
                               '${max(0, game.mineCount - game.flagged.length)}',
                               l.minesLeft,
                             ),
-                            _Stat(
-                              Icons.timer_outlined,
-                              clockLabel(seconds),
-                              l.timeSpent,
+                            ValueListenableBuilder(
+                              valueListenable: clock,
+                              builder: (_, seconds, _) => _Stat(
+                                Icons.timer_outlined,
+                                clockLabel(seconds),
+                                l.timeSpent,
+                              ),
                             ),
                             _Stat(
                               Icons.grid_view_rounded,
@@ -256,7 +303,10 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
                         LayoutBuilder(
                           builder: (context, constraints) {
                             final width = min(constraints.maxWidth, 380.0);
-                            return SizedBox(
+                            // The same widget is skipped when the page rebuilds.
+                            if (width == boardWidth) return board!;
+                            boardWidth = width;
+                            return board = SizedBox(
                               width: width,
                               height:
                                   width * game.shape.rows / game.shape.columns +
@@ -284,7 +334,11 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
                                           game.shape.columns * game.shape.rows,
                                       itemBuilder: (context, i) =>
                                           game.shape.cells.contains(i)
-                                          ? _cell(i)
+                                          ? ValueListenableBuilder(
+                                              valueListenable: cells[i]!,
+                                              builder: (context, look, _) =>
+                                                  _cell(context, i, look),
+                                            )
                                           : const SizedBox.shrink(),
                                     ),
                                   ),
@@ -369,10 +423,8 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _cell(int i) {
-    final open = game.opened.contains(i), flag = game.flagged.contains(i);
-    final mine = game.finished && game.mines.contains(i);
-    final count = game.adjacent(i);
+  Widget _cell(BuildContext context, int i, _Look look) {
+    final (:open, :flag, :mine, :exploded, :count, :finished, :won) = look;
     final colors = [
       ink,
       const Color(0xFF3675A2),
@@ -391,7 +443,7 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
         : l.cellClosed;
     return Semantics(
       label: l.cellSemantics(row, col, description),
-      button: !open && !game.finished,
+      button: !open && !finished,
       child: GestureDetector(
         key: ValueKey('cell-$i'),
         onTap: () => interact(i),
@@ -400,7 +452,7 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
           duration: const Duration(milliseconds: 160),
           margin: const EdgeInsets.all(1.2),
           decoration: BoxDecoration(
-            color: i == game.exploded
+            color: exploded
                 ? const Color(0xFFE9AC91)
                 : open
                 ? Colors.white.withValues(alpha: .42)
@@ -416,9 +468,7 @@ class _PlayScreenState extends State<PlayScreen> with WidgetsBindingObserver {
           alignment: Alignment.center,
           child: mine
               ? Icon(
-                  game.status == GameStatus.won
-                      ? Icons.flag_rounded
-                      : Icons.bolt_rounded,
+                  won ? Icons.flag_rounded : Icons.bolt_rounded,
                   size: 19,
                   color: accent,
                 )

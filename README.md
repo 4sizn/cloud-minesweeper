@@ -109,4 +109,5 @@ flutter drive --driver=test_driver/integration_test.dart \
 - `docs/original-prd.md`: 원본 PRD 보관본
 - `docs/product-decisions.md`: 대화에서 확정한 추가 요구사항
 
-배경 `assets/sky.png`는 이 앱을 위해 ImageGen으로 생성한 로컬 에셋입니다.
+배경은 이 앱을 위해 ImageGen으로 생성한 로컬 에셋입니다. 원본은 `assets/sky.png`이고, 앱에는 픽셀이 같은
+무손실 `assets/sky.webp`를 넣습니다. 원본을 바꾸면 webp도 무손실로 다시 만드세요.

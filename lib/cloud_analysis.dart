@@ -30,7 +30,7 @@ PreparedCloudPhoto prepareCloudPhoto(Uint8List bytes) {
     width: side,
     height: side,
   );
-  final preview = img.copyResize(crop, width: min(640, side));
+  final preview = side <= 640 ? crop : img.copyResize(crop, width: 640);
   final small = img.copyResize(
     crop,
     width: _modelSide,
@@ -51,7 +51,8 @@ PreparedCloudPhoto prepareCloudPhoto(Uint8List bytes) {
     }
   }
   return (
-    preview: img.encodePng(preview),
+    // Shown once on this device: skipping compression saves the player's wait.
+    preview: img.encodeBmp(preview),
     rgb: rgb,
     input: input,
     cloudInput: cloudInput,

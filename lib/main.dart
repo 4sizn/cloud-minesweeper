@@ -8,11 +8,12 @@ import 'app_info.dart';
 import 'sky_home.dart';
 import 'style.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   registerAssetLicenses();
   Ads.start();
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  // Not awaited: the first frame does not depend on the answer.
+  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.dark);
   runApp(const CloudApp());
 }

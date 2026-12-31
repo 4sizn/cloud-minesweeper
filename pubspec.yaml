@@ -32,7 +32,7 @@ flutter:
   shaders:
     - shaders/sky.frag
   assets:
-    - assets/sky.png
+    - assets/sky.webp
     - assets/models/sky_u2netp_v1.onnx
     - assets/models/cloud_coco_v1.onnx
     - assets/licenses/
